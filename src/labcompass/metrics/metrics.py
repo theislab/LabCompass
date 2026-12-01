@@ -54,14 +54,21 @@ def compute_r_squared(
 
 def compute_e_distance(
     pred: TensorLike,
-    target: TensorLike
+    target: TensorLike,
+    metric: Literal["euclidean", "sqeuclidean"] = "euclidean",
 ) -> float:
-    """Compute the energy distance between `pred` and `target`, as in Peidli et al.
+    """Compute the energy distance between `pred` and `target` (Székely and Rizzo).
 
     The energy distance is computed as `2 * delta - sigma_pred - sigma_target`, where `delta` is the
-    mean pairwise squared Euclidean distance between `pred` and `target`, and `sigma_pred`/`sigma_target`
-    are the mean pairwise squared Euclidean distances within `pred` and within `target` respectively
-    (computed via :func:`sklearn.metrics.pairwise_distances` with `metric="sqeuclidean"`).
+    mean pairwise distance between `pred` and `target`, and `sigma_pred`/`sigma_target` are the mean
+    pairwise distances within `pred` and within `target` respectively (computed via
+    :func:`sklearn.metrics.pairwise_distances`).
+
+    With the default Euclidean distance this is the energy distance proper: it is zero if and only
+    if the two distributions are equal, so it is sensitive to differences in shape and spread as well
+    as location. With `metric="sqeuclidean"` (the behaviour of earlier versions of this function) the
+    statistic reduces to twice the squared distance between the two sample means, up to a finite-sample
+    term, and is therefore insensitive to any difference other than a mean shift.
 
     :param pred: Predicted samples, of shape `(num_pred_samples, num_features)`. Converted to a
         :class:`numpy.ndarray` if passed as a :class:`torch.Tensor`.
@@ -71,19 +78,24 @@ def compute_e_distance(
         a :class:`numpy.ndarray` if passed as a :class:`torch.Tensor`.
     :type target: class:`TensorLike`
 
+    :param metric: Pairwise distance used, `"euclidean"` (default) or `"sqeuclidean"`.
+    :type metric: class:`Literal["euclidean", "sqeuclidean"]`
+
     :return: The energy distance between the two empirical distributions. Lower values indicate
         that `pred` and `target` are closer.
     :rtype: class:`float`
     """
+    if metric not in ("euclidean", "sqeuclidean"):
+        raise ValueError(f"metric must be 'euclidean' or 'sqeuclidean', got {metric!r}")
     # moving to numpy in case inputs are tensors
     if isinstance(pred, torch.Tensor):
-        pred = pred.numpy()
+        pred = pred.detach().cpu().numpy()
     if isinstance(target, torch.Tensor):
-        target = target.numpy()
+        target = target.detach().cpu().numpy()
     # computing energy distance
-    sigma_pred = pairwise_distances(pred, pred, metric="sqeuclidean").mean()
-    sigma_target = pairwise_distances(target, target, metric="sqeuclidean").mean()
-    delta = pairwise_distances(pred, target, metric="sqeuclidean").mean()
+    sigma_pred = pairwise_distances(pred, pred, metric=metric).mean()
+    sigma_target = pairwise_distances(target, target, metric=metric).mean()
+    delta = pairwise_distances(pred, target, metric=metric).mean()
     return 2 * delta - sigma_pred - sigma_target
 
 

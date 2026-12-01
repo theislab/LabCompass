@@ -49,3 +49,33 @@ class TestMetrics:
         assert np.all(min_mse >= 0.0)
         assert np.all(max_mse >= 0.0)
         assert wasserstein_distance >= 0.0
+
+    def test_e_distance_detects_spread_difference(self) -> None:
+        rng = np.random.default_rng(0)
+        n, dim = 800, 5
+        base = rng.normal(0.0, 1.0, size=(n, dim))
+        same = rng.normal(0.0, 1.0, size=(n, dim))
+        wider = rng.normal(0.0, 3.0, size=(n, dim))   # same mean, larger spread
+
+        e_same = compute_e_distance(base, same)
+        e_wider = compute_e_distance(base, wider)
+        # the energy distance must react to a pure change in spread
+        assert e_wider > 10 * abs(e_same)
+        # the squared-Euclidean variant only sees the (near-zero) mean shift
+        sq_wider = compute_e_distance(base, wider, metric="sqeuclidean")
+        mean_shift = 2 * np.sum((base.mean(0) - wider.mean(0)) ** 2)
+        assert np.isclose(sq_wider, mean_shift, rtol=0.1, atol=0.1)
+
+    def test_e_distance_zero_for_identical_and_symmetric(self) -> None:
+        rng = np.random.default_rng(1)
+        x = rng.normal(size=(300, 4))
+        y = rng.normal(loc=0.5, size=(250, 4))
+        assert np.isclose(compute_e_distance(x, x), 0.0, atol=1e-10)
+        assert np.isclose(compute_e_distance(x, y), compute_e_distance(y, x))
+        assert compute_e_distance(x, y) > 0.0
+        assert compute_e_distance(torch.from_numpy(x), torch.from_numpy(y)) == pytest.approx(compute_e_distance(x, y))
+
+    def test_e_distance_rejects_unknown_metric(self) -> None:
+        x = np.zeros((3, 2))
+        with pytest.raises(ValueError):
+            compute_e_distance(x, x, metric="cosine")
